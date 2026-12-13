@@ -702,16 +702,16 @@ async function forgotPassword() {
     return;
   }
 
-  const { error } = await dbClient.auth.resetPasswordForEmail(email, {
-    redirectTo: "https://kamobarber8-cyber.github.io/qasre-league/"
-  });
+  const { data, error } = await dbClient.auth.resetPasswordForEmail(email, {
+  redirectTo: "https://kamobarber8-cyber.github.io/qasre-league/"
+});
 
-  if (error) {
-    alert(error.message);
-  } else {
-    alert("بەستەری گۆڕینی وشەی نهێنی نێردرا بۆ ئیمەیڵەکەت.");
-  }
+if (error) {
+  alert(error.message);
+} else {
+  alert("بەستەری گۆڕینی وشەی نهێنی نێردرا بۆ ئیمەیڵەکەت.");
 }
+
 
 function showPasswordRecoveryForm() {
   const area = document.getElementById("passwordRecoveryArea");
