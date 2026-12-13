@@ -262,10 +262,8 @@ footer {
     <div id="loginMessage" class="message"></div>
 
     <label>ئیمەیڵ</label>
-    <input id="email" type="email" placeholder="Email">
-
-    <label>وشەی نهێنی</label>
-    <input id="password" type="password" placeholder="Password">
+    <input id="adminEmail" type="email" placeholder="Email">
+<input id="adminPassword" type="password" placeholder="Password">
 
     <button class="btn" onclick="login()">
       چوونەژوورەوە
@@ -274,7 +272,10 @@ footer {
     <p style="text-align:center">
       <a href="#" onclick="forgotPassword();return false;"
       style="color:#f7bd32">لەبیرکردنی وشەی نهێنی؟</a>
-    </p>
+        </p>
+
+    <div id="passwordRecoveryArea"></div>
+
   </div>
 
   <div id="adminPanel" class="hidden">
@@ -512,6 +513,240 @@ async function checkAdmin() {
 }
 
 </script>
+<script>
+async function login() {
+  const email = document.getElementById("adminEmail").value.trim();
+  const password = document.getElementById("adminPassword").value;
+
+  const { error } = await dbClient.auth.signInWithPassword({
+    email,
+    password
+  });
+
+  if (error) {
+    showMessage("loginMessage", error.message, true);
+    return;
+  }
+
+  await checkAdmin();
+  await loadData();
+}
+
+async function logout() {
+  await dbClient.auth.signOut();
+  isAdmin = false;
+  await checkAdmin();
+  showMessage("loginMessage", "چوویتە دەرەوە.");
+}
+
+async function addTeam() {
+  const name = document.getElementById("teamName").value.trim();
+  if (!name) return;
+
+  const { error } = await dbClient.from("teams").insert({ name });
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  document.getElementById("teamName").value = "";
+  await loadData();
+}
+
+async function addMatch() {
+  const home = Number(document.getElementById("homeTeam").value);
+  const away = Number(document.getElementById("awayTeam").value);
+  const hg = Number(document.getElementById("homeGoals").value);
+  const ag = Number(document.getElementById("awayGoals").value);
+  const date = document.getElementById("matchDate").value;
+
+  if (!home || !away || home === away || hg < 0 || ag < 0) {
+    alert("زانیاری یارییەکە بپشکنە.");
+    return;
+  }
+
+  const { error } = await dbClient.from("matches").insert({
+    home_team_id: home,
+    away_team_id: away,
+    home_goals: hg,
+    away_goals: ag,
+    match_date: date || null
+  });
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  await updateStandings();
+  await loadData();
+}
+
+async function updateStandings() {
+  const { data: allTeams, error } =
+    await dbClient.from("teams").select("*");
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  const { data: allMatches, error: matchError } =
+    await dbClient.from("matches").select("*");
+
+  if (matchError) {
+    alert(matchError.message);
+    return;
+  }
+
+  for (const team of allTeams) {
+    let played = 0, won = 0, drawn = 0, lost = 0;
+    let goals_for = 0, goals_against = 0, points = 0;
+
+    for (const match of allMatches) {
+      if (
+        match.home_team_id === team.id ||
+        match.away_team_id === team.id
+      ) {
+        played++;
+
+        if (match.home_team_id === team.id) {
+          goals_for += match.home_goals;
+          goals_against += match.away_goals;
+
+          if (match.home_goals > match.away_goals) {
+            won++; points += 3;
+          } else if (match.home_goals === match.away_goals) {
+            drawn++; points++;
+          } else {
+            lost++;
+          }
+        } else {
+          goals_for += match.away_goals;
+          goals_against += match.home_goals;
+
+          if (match.away_goals > match.home_goals) {
+            won++; points += 3;
+          } else if (match.away_goals === match.home_goals) {
+            drawn++; points++;
+          } else {
+            lost++;
+          }
+        }
+      }
+    }
+
+    await dbClient.from("teams").update({
+      played, won, drawn, lost,
+      goals_for, goals_against, points
+    }).eq("id", team.id);
+  }
+}
+
+async function addScorer() {
+  const name = document.getElementById("scorerName").value.trim();
+  const team = Number(document.getElementById("scorerTeam").value);
+  const goals = Number(document.getElementById("scorerGoals").value);
+
+  if (!name || !team || goals < 1) {
+    alert("زانیاری گۆڵکارەکە بپشکنە.");
+    return;
+  }
+
+  const { error } = await dbClient.from("scorers").insert({
+    player_name: name,
+    team_id: team,
+    goals
+  });
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  document.getElementById("scorerName").value = "";
+  await loadData();
+}
+
+function renderTeamManagement() {
+  const area = document.getElementById("teamManagement");
+  if (!area) return;
+
+  area.innerHTML = teams.map(team => `
+    <div class="item">
+      <b>${esc(team.name)}</b>
+      <button onclick="removeTeam(${team.id})">سڕینەوە</button>
+    </div>
+  `).join("");
+}
+
+async function removeTeam(id) {
+  if (!confirm("دڵنیایت لە سڕینەوەی ئەم تیمە؟")) return;
+
+  const { error } = await dbClient.from("teams").delete().eq("id", id);
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  await loadData();
+}
+
+async function forgotPassword() {
+  const email = document.getElementById("adminEmail").value.trim();
+
+  if (!email) {
+    alert("سەرەتا ئیمەیڵەکەت بنووسە.");
+    return;
+  }
+
+  const { error } = await dbClient.auth.resetPasswordForEmail(email, {
+    redirectTo: "https://kamobarber8-cyber.github.io/qasre-league/"
+  });
+
+  if (error) {
+    alert(error.message);
+  } else {
+    alert("بەستەری گۆڕینی وشەی نهێنی نێردرا بۆ ئیمەیڵەکەت.");
+  }
+}
+
+function showPasswordRecoveryForm() {
+  const area = document.getElementById("passwordRecoveryArea");
+  if (!area) return;
+
+  area.innerHTML = `
+    <div class="card">
+      <h3>گۆڕینی وشەی نهێنی</h3>
+      <input id="newPassword" type="password" placeholder="وشەی نهێنی نوێ">
+      <button onclick="saveNewPassword()">پاشەکەوتکردن</button>
+      <p id="recoveryMessage"></p>
+    </div>
+  `;
+}
+
+async function saveNewPassword() {
+  const password = document.getElementById("newPassword").value;
+
+  if (password.length < 6) {
+    showMessage("recoveryMessage", "وشەی نهێنی لانیکەم ٦ پیت بێت.", true);
+    return;
+  }
+
+  const { error } = await dbClient.auth.updateUser({
+    password
+  });
+
+  if (error) {
+    showMessage("recoveryMessage", error.message, true);
+    return;
+  }
+
+  showMessage("recoveryMessage", "وشەی نهێنی نوێ پاشەکەوت کرا.");
+}
+
 <script>
 async function login() {
   const email = document.getElementById("adminEmail").value.trim();
